@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>prosemirror-view 1.42.9 (working) unfocused click selection</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; line-height: 1.5; }
+    .controls { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+    input { padding: 6px 10px; font-size: 14px; width: 240px; }
+    .ProseMirror {
+      min-height: 200px;
+      padding: 12px;
+      border: 2px solid #888;
+      border-radius: 6px;
+      outline: none;
+    }
+    .ProseMirror:focus { border-color: #2563eb; }
+    .ProseMirror p { margin: 0; }
+    pre { background: #f4f4f5; padding: 12px; border-radius: 6px; overflow: auto; font-size: 13px; }
+    .bad { color: #b91c1c; font-weight: 600; }
+    .ok { color: #15803d; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h2><code>prosemirror-view</code> unfocused click selection (working 1.42.9)</h2>
+  <p>
+    <strong>Steps:</strong>
+    (1) Click inside the editor, (2) click the text input to blur it,
+    (3) click the empty area <em>below</em> the first line in the editor.
+  </p>
+
+  <div class="controls">
+    <label>
+      <code>prosemirror-view</code> version:
+      <select id="ver">
+        <option value="1.44.0">1.44.0 (broken)</option>
+        <option value="1.42.9">1.42.9 (working)</option>
+      </select>
+    </label>
+    <input id="other" placeholder="2. Click here to blur editor" />
+  </div>
+
+  <div id="editor"></div>
+  <pre id="status">Loading…</pre>
+
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const version = params.get("v") === "1.44.0" ? "1.44.0" : "1.42.9";
+    const select = document.getElementById("ver");
+    select.value = version;
+    select.addEventListener("change", () => {
+      location.search = `?v=${select.value}`;
+    });
+
+    const [
+      { EditorState },
+      { EditorView },
+      { schema },
+      { toggleMark, setBlockType },
+    ] = await Promise.all([
+      import("https://esm.sh/prosemirror-state@1.4.4"),
+      import(`https://esm.sh/prosemirror-view@${version}`),
+      import("https://esm.sh/prosemirror-schema-basic@1.2.5"),
+      import("https://esm.sh/prosemirror-commands@1.7.2"),
+    ]);
+
+    const view = new EditorView(document.getElementById("editor"), {
+      state: EditorState.create({ schema }),
+    });
+
+    const status = document.getElementById("status");
+    function update() {
+      const sel = view.state.selection;
+      const domSel = window.getSelection();
+      const canCode = toggleMark(schema.marks.code)(view.state);
+      const canH1 = setBlockType(schema.nodes.heading, { level: 1 })(view.state);
+      const anchor = domSel?.anchorNode
+        ? `${domSel.anchorNode.nodeName}${domSel.anchorNode.className ? "." + domSel.anchorNode.className.split(" ")[0] : ""} @ ${domSel.anchorOffset}`
+        : "none";
+      const broken = view.hasFocus() && (!canCode || !canH1 || domSel?.anchorNode === view.dom);
+
+      status.innerHTML = [
+        `prosemirror-view: ${version}`,
+        `view.hasFocus():  ${view.hasFocus()}`,
+        `PM selection:     ${sel.from}..${sel.to}, parent=${sel.$from.parent.type.name}`,
+        `DOM selection:    ${anchor}`,
+        `toggleMark(code): <span class="${canCode ? "ok" : "bad"}">${canCode}</span>`,
+        `setBlockType(h1): <span class="${canH1 ? "ok" : "bad"}">${canH1}</span>`,
+        broken ? `\n<span class="bad">BUG: DOM selection is on outer DIV / commands disabled!</span>` : "",
+      ].join("\n");
+    }
+
+    for (const ev of ["mouseup", "keyup", "focusin", "focusout"]) {
+      document.addEventListener(ev, () => setTimeout(update, 0));
+    }
+    document.addEventListener("selectionchange", update);
+    update();
+  </script>
+</body>
+</html>
